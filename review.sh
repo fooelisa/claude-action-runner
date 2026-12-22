@@ -607,10 +607,13 @@ read_response
 # 2026-12-22). Anthropic's Sonnet 5.6 launch note recommends exactly this
 # instead: adaptive thinking at `low` effort with a higher max_tokens.
 if [ -z "$MODEL_TEXT" ] && [ "$STOP_REASON" = "max_tokens" ]; then
+  # Double the budget, but never past 128000: Sonnet 5.6's output cap. A larger
+  # MAX_TOKENS override would otherwise turn the retry into a 400.
+  RETRY_MAX_TOKENS=$(( MAX_TOKENS * 2 > 128000 ? 128000 : MAX_TOKENS * 2 ))
   echo "WARNING: thinking used the entire ${MAX_TOKENS}-token budget before any text block." >&2
-  echo "Retrying once at low effort with $((MAX_TOKENS * 2)) tokens — the review will be shallower than usual." >&2
+  echo "Retrying once at low effort with ${RETRY_MAX_TOKENS} tokens — the review will be shallower than usual." >&2
   echo "::group::anthropic call (retry, low effort)"
-  HTTP_STATUS=$(call_anthropic "{\"max_tokens\": $((MAX_TOKENS * 2)), \"output_config\": {\"effort\": \"low\"}}")
+  HTTP_STATUS=$(call_anthropic "{\"max_tokens\": ${RETRY_MAX_TOKENS}, \"output_config\": {\"effort\": \"low\"}}")
   echo "::endgroup::"
   require_http_200 "$HTTP_STATUS"
   read_response

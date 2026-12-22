@@ -12,7 +12,7 @@
 #   GITHUB_REPOSITORY    owner/repo (auto-populated by both forges)
 #   GITHUB_API_URL       API base URL (auto-populated by both forges)
 #   PR_NUMBER            set by the caller workflow from the pull_request event
-#   ANTHROPIC_MODEL      (optional) defaults to claude-sonnet-4-6
+#   ANTHROPIC_MODEL      (optional) defaults to claude-sonnet-5-6
 
 # Multi-arch: linux/arm64 for the pik8s cluster's forgejo-runner, linux/amd64
 # for github-hosted runners.

@@ -45,6 +45,6 @@ Called with a Docker memory limit of `512m` on Forgejo (see the reusable workflo
 
 ## Cost
 
-- Full review (opened / `/review`): ~$0.005–0.02 depending on diff size (Sonnet 4.6 pricing)
+- Full review (opened / `/review`): ~$0.005–0.02 depending on diff size (measured on Sonnet 4.6; the default is now Sonnet 5.6, whose adaptive thinking adds output tokens)
 - **Any synchronize event: $0** — just API calls to fetch state and post status
 - Manual override / auto-address: $0

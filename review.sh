@@ -24,7 +24,7 @@
 #   GITHUB_EVENT_PATH    JSON file with full event payload
 #
 # Optional:
-#   ANTHROPIC_MODEL      defaults to claude-sonnet-5
+#   ANTHROPIC_MODEL      defaults to claude-sonnet-5-6
 #   MAX_TOKENS           defaults to 16000 (covers thinking AND response text)
 #   EFFORT               thinking depth: low|medium|high|xhigh|max. Defaults to
 #                        medium; see the config block for why it is set at all.
@@ -50,7 +50,7 @@ COMMENT_MARKER='<!-- claude-review:bot -->'
 STATE_MARKER_PREFIX='<!-- claude-review:state '
 STATE_MARKER_SUFFIX=' -->'
 STATUS_CONTEXT='ai-review'
-ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-sonnet-5}"
+ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-sonnet-5-6}"
 # max_tokens is a hard cap on thinking AND response text combined, and there is
 # no separate thinking budget to set: `budget_tokens` was removed on Sonnet 5 /
 # Opus 4.7+ and now returns a 400. So the only two levers are this budget and
@@ -65,7 +65,8 @@ ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-sonnet-5}"
 # actually generated are billed, so a generous ceiling costs nothing.
 MAX_TOKENS="${MAX_TOKENS:-16000}"
 # `medium` on Sonnet 5 is roughly Sonnet 4.6 at `high` — ample for reviewing a
-# diff, and well clear of the budget. The model default is `high`.
+# diff, and well clear of the budget. Set explicitly so a model's own default
+# (which has changed between Sonnet releases) never changes review depth.
 EFFORT="${EFFORT:-medium}"
 BOT_LOGIN_DEFAULT_FORGEJO='claude-reviewer'
 
@@ -515,7 +516,7 @@ API_RESPONSE=$(mktemp) || { echo "ERROR: mktemp failed for the API response" >&2
 # rather than adding to it, so registering them separately would silently leak
 # whichever was registered earlier.
 trap 'rm -f "$API_RESPONSE" "$USER_MESSAGE_FILE"' EXIT
-# Set when the review had to fall back to a thinking-disabled retry; noted in
+# Set when the review had to fall back to a low-effort retry; noted in
 # the posted comment so nobody reads a shallow review as a thorough one.
 DEGRADED_REVIEW=0
 
@@ -599,15 +600,20 @@ echo "::endgroup::"
 require_http_200 "$HTTP_STATUS"
 read_response
 
-# Thinking consumed the whole budget before producing any text. Retrying with a
-# bigger budget would be a guess at how much is enough; disabling thinking is
-# deterministic and still yields a real review rather than a red X. Effort is
-# forced to `low` too — on Opus 5, disabled thinking above `high` is a 400.
+# Thinking consumed the whole budget before producing any text. Retry once at
+# effort `low` with double the budget, so a real review still lands instead of a
+# red X. Thinking cannot be turned off: Sonnet 5.6 answers both
+# `thinking: disabled` and `thinking: between_tools` with a 400 (checked
+# 2026-12-22). Anthropic's Sonnet 5.6 launch note recommends exactly this
+# instead: adaptive thinking at `low` effort with a higher max_tokens.
 if [ -z "$MODEL_TEXT" ] && [ "$STOP_REASON" = "max_tokens" ]; then
+  # Double the budget, but never past 128000: Sonnet 5.6's output cap. A larger
+  # MAX_TOKENS override would otherwise turn the retry into a 400.
+  RETRY_MAX_TOKENS=$(( MAX_TOKENS * 2 > 128000 ? 128000 : MAX_TOKENS * 2 ))
   echo "WARNING: thinking used the entire ${MAX_TOKENS}-token budget before any text block." >&2
-  echo "Retrying once with thinking disabled — the review will be shallower than usual." >&2
-  echo "::group::anthropic call (retry, thinking disabled)"
-  HTTP_STATUS=$(call_anthropic '{"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}')
+  echo "Retrying once at low effort with ${RETRY_MAX_TOKENS} tokens — the review will be shallower than usual." >&2
+  echo "::group::anthropic call (retry, low effort)"
+  HTTP_STATUS=$(call_anthropic "{\"max_tokens\": ${RETRY_MAX_TOKENS}, \"output_config\": {\"effort\": \"low\"}}")
   echo "::endgroup::"
   require_http_200 "$HTTP_STATUS"
   read_response
@@ -724,7 +730,7 @@ fi
 
 DEGRADED_NOTE=""
 if [ "$DEGRADED_REVIEW" = "1" ]; then
-  DEGRADED_NOTE=" ⚠️ Thinking exhausted the token budget; this review ran with thinking disabled and is shallower than usual."
+  DEGRADED_NOTE=" ⚠️ Thinking exhausted the token budget; this review ran at low effort and is shallower than usual."
 fi
 
 NEW_BODY=$(cat <<EOF
